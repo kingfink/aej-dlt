@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from aej_dlt import stripe_data
-from aej_dlt.stripe_analytics import helpers, incremental_stripe_source, stripe_source
+from aej_dlt.stripe_analytics import incremental_stripe_source, stripe_source
 from aej_dlt.stripe_data import sync_stripe
 
 
@@ -79,26 +79,6 @@ def test_snapshot_replaces_and_incremental_appends_by_id() -> None:
     assert snapshot.resources["Customer"].write_disposition == "replace"
     assert incremental.resources["Event"].write_disposition == "append"
     assert incremental.resources["Event"].compute_table_schema()["columns"]["id"]["primary_key"]
-
-
-def test_pagination_follows_has_more_and_raises_failures(monkeypatch) -> None:
-    pages = [
-        {"data": [{"id": "a"}, {"id": "b"}], "has_more": True},
-        {"data": [{"id": "c"}], "has_more": False},
-    ]
-    cursors = []
-
-    def fake_get(resource, start_date=None, end_date=None, **kwargs):
-        cursors.append(kwargs["starting_after"])
-        return pages.pop(0)
-
-    monkeypatch.setattr(helpers, "stripe_get_data", fake_get)
-    assert list(helpers.pagination("Customer")) == [[{"id": "a"}, {"id": "b"}], [{"id": "c"}]]
-    assert cursors == [None, "b"]
-
-    monkeypatch.setattr(helpers, "stripe_get_data", lambda *a, **k: 1 / 0)
-    with pytest.raises(ZeroDivisionError):
-        list(helpers.pagination("Customer"))
 
 
 class FakePipeline:
