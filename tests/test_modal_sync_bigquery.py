@@ -101,7 +101,7 @@ def test_modal_entrypoint_exposes_deployed_functions_and_local_cli() -> None:
         node.name for node in functions.values() if _has_app_decorator(node, "local_entrypoint")
     ]
 
-    assert deployed_functions == ["sync"]
+    assert deployed_functions == ["sync", "sync_url_inspections"]
     assert local_entrypoints == ["main"]
     assert _boolean_default(functions["sync"], "full_refresh") is False
     assert _boolean_default(functions["main"], "full_refresh") is False

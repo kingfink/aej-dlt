@@ -16,6 +16,8 @@ It also loads AEJ newsletter broadcast content (subject, `sent_at`, HTML, and pl
 
 It also loads Stripe through dlt's verified `stripe_analytics` source, vendored in `aej_dlt/stripe_analytics/`. Into the `stripe` dataset, `incremental_stripe_source` loads the immutable `BalanceTransaction` and `Event` objects incrementally on `created`, keyed by `id`: the first run backfills everything Stripe returns (Stripe keeps events for about 30 days) and reruns append only newer records. Stripe objects have no `updated` field, so the mutable `Account`, `Charge`, `Coupon`, `Customer`, `Dispute`, `Invoice`, `PaymentIntent`, `Payout`, `Price`, `Product`, `Refund` and `Subscription` tables are replaced with their current state on every run (subscriptions of every status). The endpoint lists are `SNAPSHOT_ENDPOINTS` and `INCREMENTAL_ENDPOINTS` in `aej_dlt/stripe_data.py`.
 
+A separate daily pipeline persists Google Search Console URL Inspection snapshots (see [URL Inspection](#url-inspection)). The native GSC performance export is unchanged.
+
 The repository-content pipeline currently loads `jobs` and `organizations`. Both tables use the
 same row shape:
 
@@ -84,6 +86,28 @@ uv run modal run modal_app.py::sync --full-refresh
 
 The scheduled function runs at 05:45, 11:45, 17:45, and 23:45 UTC, shortly before the production dbt schedule. It clones the source repository fresh so git-derived content timestamps are stable, then runs the repository-content, Netlify, Resend, and Stripe pipelines.
 
+## URL Inspection
+
+`sync_url_inspections` in `modal_app.py` runs daily at 06:30 UTC. It inspects the canonical URL of every `active` job in the deployed jobs feed plus the important landing pages from the sitemap, using the reusable `google_search_console` source from `tailor-made-dlt-sources`, and loads `google_search_console.url_inspections` in the existing BigQuery destination.
+
+- **Grain and key:** one row per property, URL and UTC snapshot date (`site_url`, `inspection_url`, `snapshot_date`), loaded with dlt `merge`. A same-day rerun overwrites that day's row; earlier days stay. `inspected_at` is the actual inspection time and dlt's `_dlt_load_id` the load time.
+- **Current observations only:** Search Console exposes no past inspections, so there is no backfill; history starts at the first run. The pipeline never requests indexing.
+- **Failures:** each URL is inspected separately. A failed request (auth, quota, exhausted retries) writes no row, so it is never mistaken for an unindexed page. After rate limiting the rest of the run is recorded as not attempted. A same-day rerun fills in missing URLs.
+- **Run health:** the healthchecks ping body reports `expected`, `successful` and `failed` counts plus the first failing URLs. The run raises, and pings `/fail`, only when no URL was inspected. Set `URL_INSPECTION_HEALTHCHECKS_PING_URL` to give it its own check (period 1 day); if unset it pings `HEALTHCHECKS_PING_URL`.
+
+Configuration (environment; defaults in `aej_dlt/url_inspection.py`):
+
+| Variable | Default / purpose |
+| --- | --- |
+| `GSC_CLIENT_ID`, `GSC_CLIENT_SECRET`, `GSC_REFRESH_TOKEN` | OAuth credentials of a user with access to the property, in the `aej-dlt-gsc` Modal secret (required). |
+| `GSC_SITE_URL` | `sc-domain:analyticsengineeringjobs.com` |
+| `URL_INSPECTION_JOBS_FEED_URL` | `https://analyticsengineeringjobs.com/jobs.json` (JSON array; `page_url` where `active` is true) |
+| `URL_INSPECTION_SITEMAP_URL` | `https://analyticsengineeringjobs.com/sitemap.xml` |
+| `URL_INSPECTION_LANDING_PAGES` | `/,/jobs/,/landing-pages/*`: sitemap paths, exact or with a trailing `*` for a prefix. `/jobs/*` and `/organizations/*` are never matched by prefixes. |
+| `URL_INSPECTION_BIGQUERY_DATASET` | `google_search_console` |
+
+Deploy after the pinned `tailor-made-dlt-sources` release is in `pyproject.toml`: create the `aej-dlt-gsc` secret, `uv run modal deploy modal_app.py`, then `uv run modal run modal_app.py::sync_url_inspections` for the initial load, before validating dbt models.
+
 ## Monitoring
 
 Modal emails the workspace when a scheduled run crashes. That covers loud failures but not a cron that quietly stops firing or a run that hangs, so the scheduled function also pings [healthchecks.io](https://healthchecks.io/).
@@ -106,6 +130,7 @@ Not covered: a run that succeeds while loading zero rows. That needs a row-count
 | `aej_dlt/resend_broadcasts.py` | Configures the AEJ BigQuery pipeline around the reusable Resend broadcasts source. |
 | `aej_dlt/stripe_data.py` | Configures the AEJ BigQuery pipeline around the vendored Stripe source. |
 | `aej_dlt/stripe_analytics/` | dlt verified Stripe source, vendored from `dlt-hub/verified-sources`. |
+| `aej_dlt/url_inspection.py` | Selects URLs from the jobs feed and sitemap and loads daily URL Inspection snapshots. |
 | `aej_dlt/healthcheck.py` | Wraps the scheduled run in healthchecks.io start/success/fail pings. |
 | `modal_app.py` | Modal app, cron entry point, and local CLI wrapper. |
 | `tests/` | Pipeline, Modal entrypoint, packaging, and CI contract tests. |

@@ -7,7 +7,7 @@ requires-python = ">=3.11"
 dependencies = [
     "dlt[bigquery]==1.29.0",
     "google-cloud-bigquery-storage==2.37.0",
-    "tailor-made-dlt-sources @ git+https://github.com/kingfink/dlt-sources@4fb38daac1ed9fc314f97b4653fce3409e99f321",
+    "tailor-made-dlt-sources @ git+https://github.com/kingfink/dlt-sources@e30b3282dacb649845b0b7bbd868568e85226551",
     "modal==1.2.5",
     "stripe>=17.1.0",
 ]
