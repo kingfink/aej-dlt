@@ -4,6 +4,7 @@ Cron + Modal:
     modal deploy modal_app.py
     modal run modal_app.py::sync
     modal run modal_app.py::sync --full-refresh
+    modal run modal_app.py::sync_url_inspections
 
 Local dev:
     python modal_app.py --repo-root /path/to/analytics-engineering-jobs
@@ -28,7 +29,9 @@ SECRET_NAME = "aej-dlt-bq-sync"
 NETLIFY_SECRET_NAME = "aej-dlt-netlify"
 RESEND_SECRET_NAME = "aej-dlt-resend"
 STRIPE_SECRET_NAME = "aej-dlt-stripe"
+GSC_SECRET_NAME = "aej-dlt-gsc"
 HEALTHCHECKS_SECRET_NAME = "aej-dlt-healthchecks"
+URL_INSPECTION_HEALTHCHECK_URL_ENV = "URL_INSPECTION_HEALTHCHECKS_PING_URL"
 GITHUB_TOKEN_ENV = "GITHUB_TOKEN_AEJ"
 DEFAULT_REPO_URL = "https://github.com/kingfink/analytics-engineering-jobs.git"
 DEFAULT_REF = "master"
@@ -37,6 +40,14 @@ SECRETS = [
     modal.Secret.from_name(NETLIFY_SECRET_NAME),
     modal.Secret.from_name(RESEND_SECRET_NAME),
     modal.Secret.from_name(STRIPE_SECRET_NAME),
+    modal.Secret.from_name(HEALTHCHECKS_SECRET_NAME, required_keys=[HEALTHCHECK_URL_ENV]),
+]
+URL_INSPECTION_SECRETS = [
+    modal.Secret.from_name(SECRET_NAME),
+    modal.Secret.from_name(
+        GSC_SECRET_NAME,
+        required_keys=["GSC_CLIENT_ID", "GSC_CLIENT_SECRET", "GSC_REFRESH_TOKEN"],
+    ),
     modal.Secret.from_name(HEALTHCHECKS_SECRET_NAME, required_keys=[HEALTHCHECK_URL_ENV]),
 ]
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -76,6 +87,21 @@ def sync(full_refresh: bool = False):
 
     _configure_logging()
     return run_with_healthcheck(lambda: _sync_from_fresh_clone(full_refresh=full_refresh))
+
+
+@app.function(
+    image=image,
+    schedule=modal.Cron("30 6 * * *", timezone="UTC"),
+    secrets=URL_INSPECTION_SECRETS,
+    timeout=7200,
+)
+def sync_url_inspections():
+    """Snapshot Google URL Inspection state for active jobs and landing pages."""
+    from aej_dlt.healthcheck import run_with_healthcheck
+    from aej_dlt.url_inspection import sync_url_inspections as run
+
+    _configure_logging()
+    return run_with_healthcheck(run, ping_url=os.environ.get(URL_INSPECTION_HEALTHCHECK_URL_ENV))
 
 
 @app.local_entrypoint()

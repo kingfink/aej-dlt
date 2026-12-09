@@ -44,7 +44,7 @@ requires-dist = [
     { name = "pyyaml", marker = "extra == 'dev'", specifier = ">=6.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
     { name = "stripe", specifier = ">=17.1.0" },
-    { name = "tailor-made-dlt-sources", git = "https://github.com/kingfink/dlt-sources?rev=4fb38daac1ed9fc314f97b4653fce3409e99f321" },
+    { name = "tailor-made-dlt-sources", git = "https://github.com/kingfink/dlt-sources?rev=e30b3282dacb649845b0b7bbd868568e85226551" },
 ]
 provides-extras = ["dev"]
 
@@ -2220,8 +2220,8 @@ wheels = [
 
 [[package]]
 name = "tailor-made-dlt-sources"
-version = "0.3.0"
-source = { git = "https://github.com/kingfink/dlt-sources?rev=4fb38daac1ed9fc314f97b4653fce3409e99f321#4fb38daac1ed9fc314f97b4653fce3409e99f321" }
+version = "0.5.0"
+source = { git = "https://github.com/kingfink/dlt-sources?rev=e30b3282dacb649845b0b7bbd868568e85226551#e30b3282dacb649845b0b7bbd868568e85226551" }
 dependencies = [
     { name = "dlt" },
     { name = "pyyaml" },
