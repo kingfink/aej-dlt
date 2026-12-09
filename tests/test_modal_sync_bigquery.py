@@ -101,7 +101,7 @@ def test_modal_entrypoint_exposes_deployed_functions_and_local_cli() -> None:
         node.name for node in functions.values() if _has_app_decorator(node, "local_entrypoint")
     ]
 
-    assert deployed_functions == ["sync", "sync_url_inspections"]
+    assert deployed_functions == ["sync", "sync_daily"]
     assert local_entrypoints == ["main"]
     assert _boolean_default(functions["sync"], "full_refresh") is False
     assert _boolean_default(functions["main"], "full_refresh") is False
@@ -146,6 +146,33 @@ def test_sync_all_runs_every_pipeline(monkeypatch, tmp_path) -> None:
         ("resend_broadcasts", True),
         ("stripe", True),
     ]
+
+
+def test_sync_daily_all_runs_every_daily_pipeline(monkeypatch) -> None:
+    module = _load_modal_entrypoint(monkeypatch)
+
+    monkeypatch.setattr(
+        "aej_dlt.url_inspection.sync_url_inspections",
+        lambda: {"url_inspection": "expected=2 successful=2 failed=0"},
+    )
+
+    assert module._sync_daily_all() == {"url_inspection": "expected=2 successful=2 failed=0"}
+
+
+def test_sync_daily_pings_its_own_healthcheck(monkeypatch) -> None:
+    module = _load_modal_entrypoint(monkeypatch)
+    calls = []
+
+    def run_with_healthcheck(run, *, ping_url):
+        calls.append(ping_url)
+        return run()
+
+    monkeypatch.setenv(module.DAILY_HEALTHCHECK_URL_ENV, "https://hc.example/daily")
+    monkeypatch.setattr("aej_dlt.healthcheck.run_with_healthcheck", run_with_healthcheck)
+    monkeypatch.setattr(module, "_sync_daily_all", lambda: {"url_inspection": "ok"})
+
+    assert module.sync_daily() == {"url_inspection": "ok"}
+    assert calls == ["https://hc.example/daily"]
 
 
 def test_scheduled_sync_wraps_the_run_in_a_healthcheck(monkeypatch) -> None:

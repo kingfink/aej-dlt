@@ -4,7 +4,7 @@ Cron + Modal:
     modal deploy modal_app.py
     modal run modal_app.py::sync
     modal run modal_app.py::sync --full-refresh
-    modal run modal_app.py::sync_url_inspections
+    modal run modal_app.py::sync_daily
 
 Local dev:
     python modal_app.py --repo-root /path/to/analytics-engineering-jobs
@@ -31,7 +31,7 @@ RESEND_SECRET_NAME = "aej-dlt-resend"
 STRIPE_SECRET_NAME = "aej-dlt-stripe"
 GSC_SECRET_NAME = "aej-dlt-gsc"
 HEALTHCHECKS_SECRET_NAME = "aej-dlt-healthchecks"
-URL_INSPECTION_HEALTHCHECK_URL_ENV = "URL_INSPECTION_HEALTHCHECKS_PING_URL"
+DAILY_HEALTHCHECK_URL_ENV = "DAILY_HEALTHCHECKS_PING_URL"
 GITHUB_TOKEN_ENV = "GITHUB_TOKEN_AEJ"
 DEFAULT_REPO_URL = "https://github.com/kingfink/analytics-engineering-jobs.git"
 DEFAULT_REF = "master"
@@ -42,7 +42,7 @@ SECRETS = [
     modal.Secret.from_name(STRIPE_SECRET_NAME),
     modal.Secret.from_name(HEALTHCHECKS_SECRET_NAME, required_keys=[HEALTHCHECK_URL_ENV]),
 ]
-URL_INSPECTION_SECRETS = [
+DAILY_SECRETS = [
     modal.Secret.from_name(SECRET_NAME),
     modal.Secret.from_name(
         GSC_SECRET_NAME,
@@ -92,16 +92,15 @@ def sync(full_refresh: bool = False):
 @app.function(
     image=image,
     schedule=modal.Cron("30 6 * * *", timezone="UTC"),
-    secrets=URL_INSPECTION_SECRETS,
+    secrets=DAILY_SECRETS,
     timeout=7200,
 )
-def sync_url_inspections():
-    """Snapshot Google URL Inspection state for active jobs and landing pages."""
+def sync_daily():
+    """Run the loads that need only one run a day, such as URL Inspection snapshots."""
     from aej_dlt.healthcheck import run_with_healthcheck
-    from aej_dlt.url_inspection import sync_url_inspections as run
 
     _configure_logging()
-    return run_with_healthcheck(run, ping_url=os.environ.get(URL_INSPECTION_HEALTHCHECK_URL_ENV))
+    return run_with_healthcheck(_sync_daily_all, ping_url=os.environ.get(DAILY_HEALTHCHECK_URL_ENV))
 
 
 @app.local_entrypoint()
@@ -132,6 +131,14 @@ def _sync_all(repo_root: Path, *, full_refresh: bool):
         "netlify_forms": str(sync_netlify_forms(full_refresh=full_refresh)),
         "resend_broadcasts": str(sync_resend_broadcasts(full_refresh=full_refresh)),
         "stripe": str(sync_stripe(full_refresh=full_refresh)),
+    }
+
+
+def _sync_daily_all():
+    from aej_dlt.url_inspection import sync_url_inspections
+
+    return {
+        **sync_url_inspections(),
     }
 
 

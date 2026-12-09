@@ -16,7 +16,7 @@ It also loads AEJ newsletter broadcast content (subject, `sent_at`, HTML, and pl
 
 It also loads Stripe through dlt's verified `stripe_analytics` source, vendored in `aej_dlt/stripe_analytics/`. Into the `stripe` dataset, `incremental_stripe_source` loads the immutable `BalanceTransaction` and `Event` objects incrementally on `created`, keyed by `id`: the first run backfills everything Stripe returns (Stripe keeps events for about 30 days) and reruns append only newer records. Stripe objects have no `updated` field, so the mutable `Account`, `Charge`, `Coupon`, `Customer`, `Dispute`, `Invoice`, `PaymentIntent`, `Payout`, `Price`, `Product`, `Refund` and `Subscription` tables are replaced with their current state on every run (subscriptions of every status). The endpoint lists are `SNAPSHOT_ENDPOINTS` and `INCREMENTAL_ENDPOINTS` in `aej_dlt/stripe_data.py`.
 
-A separate daily pipeline persists Google Search Console URL Inspection snapshots (see [URL Inspection](#url-inspection)). The native GSC performance export is unchanged.
+A separate daily function, `sync_daily`, persists Google Search Console URL Inspection snapshots (see [URL Inspection](#url-inspection)). The native GSC performance export is unchanged.
 
 The repository-content pipeline currently loads `jobs` and `organizations`. Both tables use the
 same row shape:
@@ -76,7 +76,7 @@ hard-deleted in v1.
 
 ## Modal
 
-The Modal app's single sync function combines `aej-dlt-bq-sync` for GitHub source-repo access, BigQuery destination configuration, and BigQuery service account credentials with `aej-dlt-netlify` for `NETLIFY_ACCESS_TOKEN` and `NETLIFY_SITE_ID`, `aej-dlt-resend` for `RESEND_API_KEY`, `aej-dlt-stripe` for `STRIPE_API_KEY`, and `aej-dlt-healthchecks` for `HEALTHCHECKS_PING_URL`.
+The Modal app's `sync` function combines `aej-dlt-bq-sync` for GitHub source-repo access, BigQuery destination configuration, and BigQuery service account credentials with `aej-dlt-netlify` for `NETLIFY_ACCESS_TOKEN` and `NETLIFY_SITE_ID`, `aej-dlt-resend` for `RESEND_API_KEY`, `aej-dlt-stripe` for `STRIPE_API_KEY`, and `aej-dlt-healthchecks` for `HEALTHCHECKS_PING_URL`.
 
 ```bash
 uv run modal deploy modal_app.py
@@ -88,12 +88,12 @@ The scheduled function runs at 05:45, 11:45, 17:45, and 23:45 UTC, shortly befor
 
 ## URL Inspection
 
-`sync_url_inspections` in `modal_app.py` runs daily at 06:30 UTC. It inspects the canonical URL of every `active` job in the deployed jobs feed plus the important landing pages from the sitemap, using the reusable `google_search_console` source from `tailor-made-dlt-sources`, and loads `google_search_console.url_inspections` in the existing BigQuery destination.
+`sync_daily` in `modal_app.py` runs daily at 06:30 UTC, for loads that need only one run a day; add new ones to `_sync_daily_all`. URL Inspection is one: it inspects the canonical URL of every `active` job in the deployed jobs feed plus the important landing pages from the sitemap, using the reusable `google_search_console` source from `tailor-made-dlt-sources`, and loads `google_search_console.url_inspections` in the existing BigQuery destination.
 
 - **Grain and key:** one row per property, URL and UTC snapshot date (`site_url`, `inspection_url`, `snapshot_date`), loaded with dlt `merge`. A same-day rerun overwrites that day's row; earlier days stay. `inspected_at` is the actual inspection time and dlt's `_dlt_load_id` the load time.
 - **Current observations only:** Search Console exposes no past inspections, so there is no backfill; history starts at the first run. The pipeline never requests indexing.
 - **Failures:** each URL is inspected separately. A failed request (auth, quota, exhausted retries) writes no row, so it is never mistaken for an unindexed page. After rate limiting the rest of the run is recorded as not attempted. A same-day rerun fills in missing URLs.
-- **Run health:** the healthchecks ping body reports `expected`, `successful` and `failed` counts plus the first failing URLs. The run raises, and pings `/fail`, only when no URL was inspected. Set `URL_INSPECTION_HEALTHCHECKS_PING_URL` to give it its own check (period 1 day); if unset it pings `HEALTHCHECKS_PING_URL`.
+- **Run health:** the healthchecks ping body reports `expected`, `successful` and `failed` counts plus the first failing URLs. The run raises, and pings `/fail`, only when no URL was inspected. Set `DAILY_HEALTHCHECKS_PING_URL` to give `sync_daily` its own check (period 1 day); if unset it pings `HEALTHCHECKS_PING_URL`.
 
 Configuration (environment; defaults in `aej_dlt/url_inspection.py`):
 
@@ -106,7 +106,7 @@ Configuration (environment; defaults in `aej_dlt/url_inspection.py`):
 | `URL_INSPECTION_LANDING_PAGES` | `/,/jobs/,/landing-pages/*`: sitemap paths, exact or with a trailing `*` for a prefix. `/jobs/*` and `/organizations/*` are never matched by prefixes. |
 | `URL_INSPECTION_BIGQUERY_DATASET` | `google_search_console` |
 
-Deploy after the pinned `tailor-made-dlt-sources` release is in `pyproject.toml`: create the `aej-dlt-gsc` secret, `uv run modal deploy modal_app.py`, then `uv run modal run modal_app.py::sync_url_inspections` for the initial load, before validating dbt models.
+Deploy after the pinned `tailor-made-dlt-sources` release is in `pyproject.toml`: create the `aej-dlt-gsc` secret, `uv run modal deploy modal_app.py`, then `uv run modal run modal_app.py::sync_daily` for the initial load, before validating dbt models.
 
 ## Monitoring
 
